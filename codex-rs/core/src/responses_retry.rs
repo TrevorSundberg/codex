@@ -22,6 +22,18 @@ use tracing::warn;
 
 const INITIAL_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(5);
 const MAX_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(60);
+/// Overload rejections are independent per request, so an immediate retry usually succeeds.
+/// Retry them promptly, outside the ordinary budget, instead of waiting out the server's
+/// multi-minute `Retry-After`. Set `CODEX_OVERLOAD_RETRIES=0` to restore upstream behavior.
+const DEFAULT_OVERLOAD_RETRIES: u64 = 30;
+const OVERLOAD_RETRY_DELAY: Duration = Duration::from_millis(500);
+
+fn max_overload_retries() -> u64 {
+    std::env::var("CODEX_OVERLOAD_RETRIES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(DEFAULT_OVERLOAD_RETRIES)
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ResponsesStreamRequest {
@@ -45,6 +57,7 @@ pub(crate) fn is_terminal_sampling_outcome(error: &CodexErr) -> bool {
 
 pub(crate) struct ResponsesStreamRetryState {
     retries: u64,
+    overload_retries: u64,
     connection_retries: u64,
     connection_retry_delay: Duration,
 }
@@ -53,6 +66,7 @@ impl Default for ResponsesStreamRetryState {
     fn default() -> Self {
         Self {
             retries: 0,
+            overload_retries: 0,
             connection_retries: 0,
             connection_retry_delay: INITIAL_CONNECTION_RETRY_DELAY,
         }
@@ -99,6 +113,28 @@ pub(crate) async fn handle_response_stream_error(
         ResponsesStreamRequest::Sampling => RetryOperation::Sampling,
         ResponsesStreamRequest::RemoteCompactionV2 => RetryOperation::RemoteCompactionV2,
     };
+    let max_overload_retries = max_overload_retries();
+    if matches!(err.details(), CodexErrorDetails::ServerOverloaded)
+        && retry_state.overload_retries < max_overload_retries
+    {
+        retry_state.overload_retries += 1;
+        let attempt = retry_state.overload_retries;
+        warn!(
+            turn_id = %turn_context.sub_id,
+            attempt,
+            max_overload_retries,
+            "model at capacity; retrying immediately"
+        );
+        sess.notify_stream_error(
+            turn_context,
+            format!("Model at capacity; retrying... {attempt}/{max_overload_retries}"),
+            err,
+        )
+        .await;
+        codex_client::record_retry!(attempt, OVERLOAD_RETRY_DELAY, operation);
+        tokio::time::sleep(OVERLOAD_RETRY_DELAY).await;
+        return Ok(());
+    }
     let retry_count = retry_state.retries.saturating_add(1);
     let Some(delay) = err.retry_delay(retry_count) else {
         return Err(err);
