@@ -4,9 +4,9 @@
 //! first one that starts producing output hides most of them. Nothing here runs until a
 //! rejection is seen. The first one raises the next requests to `CODEX_OVERLOAD_HEDGE_MIN` copies
 //! (default 2), and each further round in which every copy is rejected adds one, up to
-//! `CODEX_OVERLOAD_HEDGE_MAX` (default 3, 1 disables). An admitted request returns to the
-//! minimum, and `CODEX_OVERLOAD_HEDGE_COOLDOWN` admitted requests in a row (default 20) return
-//! to a single request. A losing copy is cancelled, but may still be billed.
+//! `CODEX_OVERLOAD_HEDGE_MAX` (default 3, 1 disables). Every `CODEX_OVERLOAD_HEDGE_COOLDOWN`
+//! admitted requests in a row (default 20) undo one of those steps, the last of them back to a
+//! single request. A losing copy is cancelled, but may still be billed.
 
 use std::future::Future;
 use std::sync::atomic::AtomicU64;
@@ -18,7 +18,7 @@ use futures::stream::FuturesUnordered;
 
 use crate::client::OpenedModelResponse;
 
-/// 0 while the provider is healthy, otherwise how many rounds in a row were rejected (at least 1).
+/// 0 while the provider is healthy. Each rejected round adds one and each cooldown removes one.
 static LEVEL: AtomicU64 = AtomicU64::new(0);
 static ADMITTED_SINCE_REJECTION: AtomicU64 = AtomicU64::new(0);
 
@@ -47,17 +47,18 @@ pub(crate) fn on_rejected() {
     let (min, max) = limits();
     ADMITTED_SINCE_REJECTION.store(0, Ordering::Relaxed);
     LEVEL.fetch_add(1, Ordering::Relaxed);
-    // Never climb past the limit, so one admitted request is enough to return to the minimum.
+    // Never climb past the limit, so the cooldown starts from what is actually sent.
     LEVEL.fetch_min(max - min + 1, Ordering::Relaxed);
 }
 
 fn on_admitted() {
     let cooldown = env_u64("CODEX_OVERLOAD_HEDGE_COOLDOWN", 20).max(1);
-    let healthy = ADMITTED_SINCE_REJECTION.fetch_add(1, Ordering::Relaxed) + 1 >= cooldown;
-    if healthy {
+    if ADMITTED_SINCE_REJECTION.fetch_add(1, Ordering::Relaxed) + 1 >= cooldown {
         ADMITTED_SINCE_REJECTION.store(0, Ordering::Relaxed);
+        let _ = LEVEL.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |level| {
+            level.checked_sub(1)
+        });
     }
-    LEVEL.fetch_min(if healthy { 0 } else { 1 }, Ordering::Relaxed);
 }
 
 /// Sends `copies` requests and returns the first that starts producing output, cancelling the
