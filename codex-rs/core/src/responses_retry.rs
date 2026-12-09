@@ -24,8 +24,9 @@ const INITIAL_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(5);
 const MAX_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(60);
 /// Overload rejections are independent per request, so an immediate retry usually succeeds.
 /// Retry them promptly, outside the ordinary budget, instead of waiting out the server's
-/// multi-minute `Retry-After`. Set `CODEX_OVERLOAD_RETRIES=0` to restore upstream behavior.
-const DEFAULT_OVERLOAD_RETRIES: u64 = 30;
+/// multi-minute `Retry-After`. There is no limit by default; interrupt the turn to stop.
+/// `CODEX_OVERLOAD_RETRIES` sets a limit, and 0 restores upstream behavior.
+const DEFAULT_OVERLOAD_RETRIES: u64 = u64::MAX;
 const OVERLOAD_RETRY_DELAY: Duration = Duration::from_millis(500);
 
 fn max_overload_retries() -> u64 {
@@ -117,8 +118,13 @@ pub(crate) async fn handle_response_stream_error(
     if matches!(err.details(), CodexErrorDetails::ServerOverloaded)
         && retry_state.overload_retries < max_overload_retries
     {
-        retry_state.overload_retries += 1;
+        retry_state.overload_retries = retry_state.overload_retries.saturating_add(1);
         let attempt = retry_state.overload_retries;
+        let progress = if max_overload_retries == u64::MAX {
+            attempt.to_string()
+        } else {
+            format!("{attempt}/{max_overload_retries}")
+        };
         warn!(
             turn_id = %turn_context.sub_id,
             attempt,
@@ -127,7 +133,7 @@ pub(crate) async fn handle_response_stream_error(
         );
         sess.notify_stream_error(
             turn_context,
-            format!("Model at capacity; retrying... {attempt}/{max_overload_retries}"),
+            format!("Model at capacity; retrying... {progress}"),
             err,
         )
         .await;
