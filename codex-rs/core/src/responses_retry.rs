@@ -26,14 +26,12 @@ const MAX_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(60);
 /// Retry them promptly, outside the ordinary budget, instead of waiting out the server's
 /// multi-minute `Retry-After`. There is no limit by default; interrupt the turn to stop.
 /// `CODEX_OVERLOAD_RETRIES` sets a limit, and 0 restores upstream behavior.
+/// `CODEX_OVERLOAD_RETRY_DELAY_MS` sets the pause before each retry.
 const DEFAULT_OVERLOAD_RETRIES: u64 = u64::MAX;
-const OVERLOAD_RETRY_DELAY: Duration = Duration::from_millis(500);
+const DEFAULT_OVERLOAD_RETRY_DELAY_MS: u64 = 500;
 
 fn max_overload_retries() -> u64 {
-    std::env::var("CODEX_OVERLOAD_RETRIES")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(DEFAULT_OVERLOAD_RETRIES)
+    crate::overload_hedge::env_u64("CODEX_OVERLOAD_RETRIES", DEFAULT_OVERLOAD_RETRIES)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -137,8 +135,13 @@ pub(crate) async fn handle_response_stream_error(
             err,
         )
         .await;
-        codex_client::record_retry!(attempt, OVERLOAD_RETRY_DELAY, operation);
-        tokio::time::sleep(OVERLOAD_RETRY_DELAY).await;
+        crate::overload_hedge::on_rejected();
+        let delay = Duration::from_millis(crate::overload_hedge::env_u64(
+            "CODEX_OVERLOAD_RETRY_DELAY_MS",
+            DEFAULT_OVERLOAD_RETRY_DELAY_MS,
+        ));
+        codex_client::record_retry!(attempt, delay, operation);
+        tokio::time::sleep(delay).await;
         return Ok(());
     }
     let retry_count = retry_state.retries.saturating_add(1);
