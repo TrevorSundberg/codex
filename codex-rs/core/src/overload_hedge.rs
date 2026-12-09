@@ -3,7 +3,7 @@
 //! Overload rejections are independent per request, so sending a few copies and keeping the
 //! first one that starts producing output hides most of them. Nothing here runs until a
 //! rejection is seen: each one adds a parallel copy, up to `CODEX_OVERLOAD_HEDGE_MAX` requests
-//! (default 3, 1 disables), and every `CODEX_OVERLOAD_HEDGE_COOLDOWN` admitted requests
+//! (default 2, 1 disables), and every `CODEX_OVERLOAD_HEDGE_COOLDOWN` admitted requests
 //! (default 20) removes one again. A losing copy is cancelled, but may still be billed.
 
 use std::future::Future;
@@ -28,7 +28,7 @@ pub(crate) fn env_u64(name: &str, default: u64) -> u64 {
 
 /// How many copies of the next request to send.
 pub(crate) fn copies() -> u64 {
-    let max = env_u64("CODEX_OVERLOAD_HEDGE_MAX", 3).max(1);
+    let max = env_u64("CODEX_OVERLOAD_HEDGE_MAX", 2).max(1);
     (EXTRA_COPIES.load(Ordering::Relaxed) + 1).min(max)
 }
 
