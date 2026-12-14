@@ -3,8 +3,8 @@
 //! Overload rejections are independent per request, so sending a few copies and keeping the
 //! first one that starts producing output hides most of them. Nothing here runs until a
 //! rejection is seen. The first one raises the next requests to `CODEX_OVERLOAD_HEDGE_MIN` copies
-//! (default 3), and each further round in which every copy is rejected adds one, up to
-//! `CODEX_OVERLOAD_HEDGE_MAX` (default 3, 1 disables). Every `CODEX_OVERLOAD_HEDGE_COOLDOWN`
+//! (default 2), and each further round in which every copy is rejected adds one, up to
+//! `CODEX_OVERLOAD_HEDGE_MAX` (default 5, 1 disables). Every `CODEX_OVERLOAD_HEDGE_COOLDOWN`
 //! admitted requests in a row (default 20) undo one of those steps, the last of them back to a
 //! single request. A losing copy is cancelled, but may still be billed.
 
@@ -30,8 +30,8 @@ pub(crate) fn env_u64(name: &str, default: u64) -> u64 {
 }
 
 fn limits() -> (u64, u64) {
-    let max = env_u64("CODEX_OVERLOAD_HEDGE_MAX", 3).max(1);
-    (env_u64("CODEX_OVERLOAD_HEDGE_MIN", 3).clamp(1, max), max)
+    let max = env_u64("CODEX_OVERLOAD_HEDGE_MAX", 5).max(1);
+    (env_u64("CODEX_OVERLOAD_HEDGE_MIN", 2).clamp(1, max), max)
 }
 
 /// How many copies of the next request to send.
