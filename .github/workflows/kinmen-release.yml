@@ -54,6 +54,11 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then sw_vers; sysctl -n hw.logicalcpu hw.memsize; else nproc; free -g; fi
           df -h .
 
+      # The V8 helper script reads TOML with Python 3.11 or later; Ubuntu 22.04 has 3.10.
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.12"
+
       - name: Linux packages and swap
         if: runner.os == 'Linux'
         run: |
