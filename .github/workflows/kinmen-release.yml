@@ -1,5 +1,5 @@
 # Kinmen's Codex fork for the machines the owner's laptop does not build for: macOS on Apple silicon and on Intel, and
-# Linux on arm64. Linux x64 and Windows x64 are still built on the laptop (kinmen-cloud: agents/node/README.md).
+# Linux on arm64. The release's Linux x64 and Windows x64 builds are made on the owner's laptop.
 #
 # A push to a kinmen-ci/ branch builds each binary, checks that it runs and reports the workspace version, and keeps
 # it as a workflow artifact. Publishing a kinmen-* release builds them from the tagged commit and attaches the gzip
@@ -35,7 +35,7 @@ jobs:
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
-          # Ubuntu 22.04's glibc 2.35 and OpenSSL 3, the same floor as the laptop's Linux x64 build.
+          # Ubuntu 22.04 is the oldest Linux arm64 runner GitHub hosts. The binary needs its glibc, 2.35, or later.
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
     env:
