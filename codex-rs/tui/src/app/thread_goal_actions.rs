@@ -16,7 +16,8 @@ use codex_app_server_protocol::ThreadGoal;
 use codex_app_server_protocol::ThreadGoalStatus;
 use codex_protocol::ThreadId;
 
-const PERSISTENT_GOAL_USAGE: &str = "Use /goal to enable persistent mode, then send your task.";
+const PERSISTENT_GOAL_USAGE: &str =
+    "Use /persistent to enable persistent mode, then send your task.";
 const EPHEMERAL_THREAD_GOAL_ERROR_MESSAGE: &str = concat!(
     "Goals need a saved session. This session is temporary.\n",
     "Run `codex` to start a saved session, or `codex resume` / `/resume` to reopen one.",
@@ -81,13 +82,10 @@ impl App {
             if self.goal_tools_disabled(app_server, thread_id).await {
                 return;
             }
-            let usage = if self.chat_widget.persistent_mode_available() {
-                PERSISTENT_GOAL_USAGE
-            } else {
-                GOAL_USAGE
-            };
-            self.chat_widget
-                .add_info_message(usage.into(), Some("No goal is currently set.".to_string()));
+            self.chat_widget.add_info_message(
+                GOAL_USAGE.to_string(),
+                Some("No goal is currently set.".to_string()),
+            );
             return;
         };
 
@@ -312,9 +310,6 @@ impl App {
                 format!("Goal {}", goal_status_label(response.goal.status)),
                 Some(goal_usage_summary(&response.goal)),
             ),
-            Err(_) if confirmed_missing && self.chat_widget.persistent_mode_available() => {
-                self.show_missing_thread_goal();
-            }
             Err(_) if confirmed_missing => self.chat_widget.add_error_message(
                 "No goal is set. Use `/goal <objective>` to create one.".to_string(),
             ),
@@ -396,15 +391,10 @@ impl App {
     fn show_missing_thread_goal(&mut self) {
         self.chat_widget
             .add_error_message("No goal is currently set.".to_string());
-        if self.chat_widget.persistent_mode_available() {
-            self.chat_widget
-                .add_info_message(PERSISTENT_GOAL_USAGE.into(), /*hint*/ None);
-        } else {
-            self.chat_widget.add_info_message(
-                GOAL_USAGE.to_string(),
-                Some("Create a goal before editing it.".to_string()),
-            );
-        }
+        self.chat_widget.add_info_message(
+            GOAL_USAGE.to_string(),
+            Some("Create a goal before editing it.".to_string()),
+        );
     }
 }
 

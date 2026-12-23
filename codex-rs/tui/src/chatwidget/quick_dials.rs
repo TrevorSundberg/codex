@@ -4,8 +4,6 @@
 
 use super::*;
 use crate::bottom_pane::ShortcutHud;
-use crate::bottom_pane::prompt_args::parse_slash_name;
-use crate::bottom_pane::slash_commands::builtin_command_name;
 use crate::wrapping::word_wrap_lines;
 use codex_config::types::QuickDial;
 use codex_protocol::config_types::SERVICE_TIER_DEFAULT_REQUEST_VALUE;
@@ -212,15 +210,6 @@ impl ChatWidget {
             &dial.input,
             self.builtin_command_flags(),
         );
-        if action == QueuedInputAction::Literal
-            && parse_slash_name(&dial.input).and_then(|(name, _, _)| builtin_command_name(name))
-                == Some(SlashCommand::Goal)
-        {
-            self.add_error_message(format!(
-                "Preset {slot} was not sent. Use /goal to enable persistent mode, then send the task."
-            ));
-            return;
-        }
         self.queue_user_message_with_options(dial.input.into(), action, Vec::new());
     }
 

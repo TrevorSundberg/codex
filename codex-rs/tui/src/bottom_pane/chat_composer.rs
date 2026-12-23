@@ -142,6 +142,8 @@
 //! keeps prompt-history search; explicitly configured keybindings retain precedence.
 //! Vim queries stay draft-local.
 //!
+//! A /goal objective stays a native goal through Enter and Tab, including pending pastes.
+//! Only /persistent selects persistent reasoning mode.
 //! Slash history is staged here and recorded after `ChatWidget` dispatches the command.
 //! [`slash_argument`] handles positional and named completions, popup keys, and restricted routing.
 //!
@@ -3345,7 +3347,6 @@ impl ChatComposer {
             let raw_text = self.draft.textarea.text();
             let defer_slash_validation = self.slash_input().should_parse_on_dequeue(raw_text);
             let preserve_pending_pastes = defer_slash_validation
-                && self.persistent_command_description.is_none()
                 && !self.draft.pending_pastes.is_empty()
                 && parse_slash_name(raw_text)
                     .is_some_and(|(name, _, _)| name == SlashCommand::Goal.command());

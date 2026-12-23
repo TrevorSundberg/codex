@@ -87,7 +87,7 @@ impl ChatWidget {
     /// rule as normal text.
     pub(super) fn handle_slash_command_dispatch(&mut self, cmd: SlashCommand) {
         self.dispatch_command(cmd);
-        if cmd == SlashCommand::Goal && !self.persistent_mode_available() {
+        if cmd == SlashCommand::Goal {
             self.bottom_pane.drain_pending_submission_state();
         }
         self.bottom_pane.record_pending_slash_command_history();
@@ -478,13 +478,7 @@ impl ChatWidget {
             SlashCommand::Plan => {
                 self.apply_plan_slash_command();
             }
-            SlashCommand::Persistent => self.handle_persistent_command(cmd),
-            SlashCommand::Goal
-                if source != SlashCommandDispatchSource::Queued
-                    && self.persistent_mode_available() =>
-            {
-                self.handle_persistent_command(cmd);
-            }
+            SlashCommand::Persistent => self.handle_persistent_command(),
             SlashCommand::Goal => {
                 if !self.config.features.enabled(Feature::Goals) {
                     return;

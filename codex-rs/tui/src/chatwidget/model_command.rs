@@ -169,7 +169,7 @@ impl ChatWidget {
         })
     }
 
-    pub(super) fn handle_persistent_command(&mut self, cmd: SlashCommand) {
+    pub(super) fn handle_persistent_command(&mut self) {
         let (current, effort) = self.selected_model_and_effort();
         let active = effort == Some(ReasoningEffort::Persistent);
         if !self.is_session_configured() {
@@ -188,8 +188,7 @@ impl ChatWidget {
             self.open_persistent_model_picker();
             self.defer_input_until_settings_applied();
             return;
-        } else if !active || cmd == SlashCommand::Persistent {
-            // /goal can enable persistent mode, but only /persistent can turn it off.
+        } else {
             let next = if active {
                 let previous = self
                     .effort_before_persistent

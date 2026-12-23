@@ -130,13 +130,11 @@ impl<'a> SlashInput<'a> {
         }
 
         let command = self.command(name)?;
-        command
-            .accepts_args(rest, self.command_flags)
-            .then_some(InlineCommand {
-                command,
-                rest,
-                rest_offset,
-            })
+        command.supports_inline_args().then_some(InlineCommand {
+            command,
+            rest,
+            rest_offset,
+        })
     }
 
     pub(super) fn should_parse_on_dequeue(&self, text: &str) -> bool {
@@ -1018,9 +1016,6 @@ mod tests {
     fn persistent_menu_selection_keeps_the_draft_for_the_next_turn() {
         for (text, cursor, command) in [
             ("/pers/clear", 5, SlashCommand::Persistent),
-            ("/go /clear", 3, SlashCommand::Goal),
-            ("/goal /clear", 3, SlashCommand::Goal),
-            ("/GOAL /clear", 3, SlashCommand::Goal),
             ("/persistent /clear", 5, SlashCommand::Persistent),
             ("/PERSISTENT /clear", 5, SlashCommand::Persistent),
             ("/persistent /clear", 0, SlashCommand::Persistent),

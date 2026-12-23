@@ -1406,7 +1406,7 @@ impl AppServerSession {
             local_settings,
             config,
         } = settings;
-        let (choices, additions, disable_goals) = match choices {
+        let (choices, additions, persistent_available) = match choices {
             ThreadStartChoices::Launch(choices) => (
                 Some(choices),
                 choices.additional_dirs.as_slice(),
@@ -1427,7 +1427,8 @@ impl AppServerSession {
             ),
             None => LaunchOverrides::for_session(config, self.thread_params_mode()),
         };
-        if disable_goals {
+        // A catalog offering persistent reasoning must not disable native goals.
+        if persistent_available && !config.features.enabled(codex_features::Feature::Goals) {
             launch.disable_goals();
         }
         let defaults_unavailable =
@@ -2935,7 +2936,9 @@ pub(crate) async fn start_thread_with_request_handle(
         config.bypass_hook_trust,
         &launch_choices,
     );
-    if launch_choices.persistent_available {
+    if launch_choices.persistent_available
+        && !config.features.enabled(codex_features::Feature::Goals)
+    {
         launch.disable_goals();
     }
     launch.service_tier = service_tier_resolution::launch_service_tier(
