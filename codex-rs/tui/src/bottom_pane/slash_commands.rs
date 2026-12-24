@@ -29,6 +29,7 @@ impl SlashCommandItem {
     pub(crate) fn accepts_args(&self, args: &str, flags: BuiltinCommandFlags) -> bool {
         if matches!(self, Self::Builtin(SlashCommand::Goal))
             && flags.persistent_command_description.is_some()
+            && !flags.goal_command_enabled
         {
             return flags.goal_command_enabled
                 && GOAL_CONTROLS
@@ -139,6 +140,7 @@ pub(crate) fn queued_slash_action(text: &str, flags: BuiltinCommandFlags) -> Que
         && let Some((name, args, _)) = parse_slash_name(text)
         && let Some(cmd @ (SlashCommand::Goal | SlashCommand::Persistent)) =
             find_builtin_command(name, flags)
+        && !(cmd == SlashCommand::Goal && flags.goal_command_enabled)
     {
         if args.is_empty() {
             return QueuedInputAction::PersistentCommand;

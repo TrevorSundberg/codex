@@ -545,6 +545,10 @@ pub(crate) enum CompactedHistoryInstallation<'a> {
         turn_context: &'a TurnContext,
         started_item: &'a TurnItem,
     },
+    /// Drop the end of this exact history without starting a new context window.
+    PolicyStepback {
+        snapshot: &'a ContextManager,
+    },
     Complete(
         CompactedHistoryMetadata,
         Option<(&'a CompactionTraceContext, &'a ContextManager)>,
@@ -5559,7 +5563,8 @@ impl Session {
                 (Some(&prefix.model_info.comp_hash), None)
             }
             // Audio compaction retains existing encrypted summaries and their producer hashes.
-            CompactedHistoryInstallation::AudioBudget { .. } => (None, None),
+            CompactedHistoryInstallation::AudioBudget { .. }
+            | CompactedHistoryInstallation::PolicyStepback { .. } => (None, None),
         };
         if let Some(compaction_model_hash) = compaction_model_hash
             && let Some(checkpoint) = items.iter_mut().rev().find(|envelope| {
@@ -5577,6 +5582,10 @@ impl Session {
         // Wait for accepted updates to finish persisting, then keep later updates from
         // overtaking the current settings snapshot while its checkpoint is written.
         let _settings_guard = thread_settings::acquire_persistence_lock(self).await;
+        let same_window = matches!(
+            &installation,
+            CompactedHistoryInstallation::PolicyStepback { .. }
+        );
         let observation_clock_floor_ms = match &self.realtime_history {
             Some(history) => history.lock().await.observation_clock.floor_ms(),
             None => None,
@@ -5608,6 +5617,25 @@ impl Session {
                             reviewer_compaction_hash: None,
                         },
                         started_item: Some((turn_context, started_item)),
+                    }
+                }
+                CompactedHistoryInstallation::PolicyStepback { snapshot } => {
+                    if !state.history.same_audio_input(snapshot) {
+                        return false;
+                    }
+                    CompactedHistoryReplacement {
+                        items,
+                        world_state_baseline,
+                        metadata: CompactedHistoryMetadata {
+                            input_goal_ids: Default::default(),
+                            message: String::new(),
+                            window_number: state.auto_compact_window_number(),
+                            window_ids: state.auto_compact_window_ids().clone(),
+                            compaction_response_id: None,
+                            compaction_model_hash: None,
+                            reviewer_compaction_hash: None,
+                        },
+                        started_item: None,
                     }
                 }
                 CompactedHistoryInstallation::Complete(metadata, _) => {
@@ -5687,7 +5715,10 @@ impl Session {
                     reviewer_compaction_hash: metadata.reviewer_compaction_hash,
                 },
             );
-            state.reasoning_effort_pin = ReasoningEffortPin::UseFirstRequest;
+            // The kept prefix still belongs to requests made with the pinned effort.
+            if !same_window {
+                state.reasoning_effort_pin = ReasoningEffortPin::UseFirstRequest;
+            }
             state
                 .history
                 .set_world_state_baseline(world_state_baseline.clone());
@@ -5736,7 +5767,7 @@ impl Session {
             RolloutItem::EventMsg(thread_settings::applied_event(self).await),
         ];
         self.persist_rollout_items(&rollout_items).await;
-        {
+        if !same_window {
             let mut state = self.state.lock().await;
             state.queue_pending_session_start_source(codex_hooks::SessionStartSource::Compact);
         }

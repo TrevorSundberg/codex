@@ -184,6 +184,7 @@ mod pending_input_persistence;
 mod permissions_messages;
 mod personality;
 mod plugins;
+mod policy_stepback;
 mod prompt_cache_key;
 mod prompt_caching;
 mod prompt_debug_tests;

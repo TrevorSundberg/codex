@@ -724,6 +724,9 @@ impl App {
                             has_codex_backend_auth,
                         );
                         widget.refresh_plugin_mentions();
+                        if notification.reason.is_none() && has_chatgpt_account {
+                            widget.resume_after_sign_in();
+                        }
                     } else {
                         widget.invalidate_account_state();
                         widget.refresh_status_surfaces();

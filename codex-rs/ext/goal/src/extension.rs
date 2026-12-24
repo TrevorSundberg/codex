@@ -32,6 +32,7 @@ use codex_protocol::ThreadId;
 use codex_protocol::dynamic_tools::DynamicToolSpec;
 use codex_protocol::items::TurnItem;
 use codex_protocol::openai_models::ModelInfo;
+use codex_protocol::protocol::CodexErrorInfo;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::protocol::SubAgentSource;
 use codex_protocol::protocol::ThreadGoalStatus;
@@ -431,6 +432,17 @@ where
             let Some(runtime) = goal_runtime_handle(input.thread_store) else {
                 return;
             };
+
+            if matches!(input.error, CodexErrorInfo::CyberPolicy)
+                && runtime
+                    .accounting_state()
+                    .may_continue_after_policy_refusal(
+                        input.turn_id,
+                        codex_core::policy_stepback_limit(),
+                    )
+            {
+                return;
+            }
 
             let reason = if input.error.is_usage_limit() {
                 ActiveGoalStopReason::UsageLimit

@@ -1266,7 +1266,8 @@ async fn startup_with_server_defaults() -> Result<()> {
     bootstrap.catalog_provider = Some(config.model_provider_id.clone());
     run_until_thread_start(server, config, bootstrap, &requests).await?;
     let start = &recorded_params(&requests, "thread/start")[0];
-    assert_eq!(start["config"]["features.goals"], serde_json::json!(false));
+    assert!(start["config"]["features.goals"].is_null());
+    assert!(start["config"]["features"]["goals"].is_null());
     {
         let recorded = requests.lock().expect("request recorder lock");
         let read = recorded

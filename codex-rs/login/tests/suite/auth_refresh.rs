@@ -918,6 +918,51 @@ async fn refresh_token_errors_on_account_mismatch() -> Result<()> {
 
 #[serial_test::serial(auth_env)]
 #[tokio::test]
+async fn adopts_only_a_different_stored_account() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let server = MockServer::start().await;
+    let ctx = RefreshTokenTestContext::new(&server).await?;
+    let store = |access: &str, account: Option<&str>| -> Result<AuthDotJson> {
+        let mut tokens = build_tokens(access, INITIAL_REFRESH_TOKEN);
+        tokens.account_id = account.map(str::to_string).or(tokens.account_id);
+        let auth = AuthDotJson {
+            auth_mode: Some(AuthMode::Chatgpt),
+            openai_api_key: None,
+            tokens: Some(tokens),
+            last_refresh: Some(Utc::now()),
+            agent_identity: None,
+            personal_access_token: None,
+            bedrock_api_key: None,
+            bedrock_access_keys: None,
+        };
+        save_auth(
+            ctx.codex_home.path(),
+            &auth,
+            AuthCredentialsStoreMode::File,
+            AuthKeyringBackendKind::default(),
+        )?;
+        Ok(auth)
+    };
+    ctx.write_auth(&store(INITIAL_ACCESS_TOKEN, None)?).await?;
+    let manager = &ctx.auth_manager;
+
+    // Neither a renewed token for this account nor a logout is a new account.
+    store("renewed-token", None)?;
+    assert!(!manager.adopt_stored_account().await);
+    std::fs::remove_file(ctx.codex_home.path().join("auth.json"))?;
+    assert!(!manager.adopt_stored_account().await);
+
+    store("second-token", Some("second-account"))?;
+    assert!(manager.adopt_stored_account().await);
+    let auth = manager.auth_cached().context("auth should be cached")?;
+    assert_eq!(auth.get_token()?, "second-token");
+    assert!(!manager.adopt_stored_account().await);
+    Ok(())
+}
+
+#[serial_test::serial(auth_env)]
+#[tokio::test]
 async fn returns_fresh_tokens_as_is() -> Result<()> {
     skip_if_no_network!(Ok(()));
 

@@ -10,15 +10,22 @@ use crate::ui_tree::UiTree;
 use crate::width::display_width;
 use crate::wrapping::adaptive_wrap_line_to_width;
 use ratatui::buffer::Buffer;
+use ratatui::layout::Constraint;
+use ratatui::layout::Layout;
 use ratatui::layout::Rect;
 use ratatui::layout::Size;
 use ratatui::style::Style;
+use ratatui::style::Stylize;
 use ratatui::text::Line;
 use ratatui::text::Span;
+use ratatui::widgets::Widget;
 use std::borrow::Cow;
 use std::cell::Ref;
 use std::cell::RefCell;
 use unicode_segmentation::UnicodeSegmentation;
+
+/// Names this fork before every status line. Upstream's snapshots stay unlabeled.
+pub(crate) const FORK_LABEL: &str = if cfg!(test) { "" } else { "Kinmen  " };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatusLineFocus {
@@ -114,21 +121,30 @@ impl StatusLine {
     }
 
     /// Measure within the space available for content after the caller applies padding.
-    pub(crate) fn height(&self, bounds: Size) -> u16 {
+    pub(crate) fn height(&self, mut bounds: Size) -> u16 {
+        bounds.width = bounds.width.saturating_sub(FORK_LABEL.len() as u16);
         if bounds.width == 0 || bounds.height == 0 {
             return 0;
         }
-        match &self.0 {
+        let rows = match &self.0 {
             StatusContent::Native(native) => wrapped_rows(native, bounds).map_or_else(
                 || u16::from(native.content.width() > 0),
                 |rows| rows.len().max(1).min(usize::from(bounds.height)) as u16,
             ),
             StatusContent::Extension(extension) => extension.measure(bounds).height,
-        }
+        };
+        rows.max(u16::from(!FORK_LABEL.is_empty()))
     }
 
     /// Paint within the final content rectangle after the caller applies padding.
     pub(crate) fn render(&self, area: Rect, buf: &mut Buffer, focus: StatusLineFocus) {
+        let label = Span::from(FORK_LABEL).bold();
+        let [label_area, area] = Layout::horizontal([
+            Constraint::Length(label.width() as u16),
+            Constraint::Fill(1),
+        ])
+        .areas(area);
+        label.render(label_area, buf);
         if area.is_empty() {
             return;
         }

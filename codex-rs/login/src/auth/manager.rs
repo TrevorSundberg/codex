@@ -3128,6 +3128,25 @@ impl AuthManager {
         }
     }
 
+    /// Switches to a different ChatGPT account that another process signed in to.
+    pub async fn adopt_stored_account(&self) -> bool {
+        let account = |auth: &CodexAuth| (auth.get_chatgpt_user_id(), auth.get_account_id());
+        let generation = self.auth_change_state_tx.borrow().generation;
+        let cached = self.auth_cached();
+        if self.has_external_auth() || !matches!(cached, None | Some(CodexAuth::Chatgpt(_))) {
+            return false;
+        }
+        match self.try_load_managed_auth(/*cached_auth*/ None).await {
+            Ok(Some(stored @ CodexAuth::Chatgpt(_)))
+                if cached.as_ref().map(account) != Some(account(&stored)) =>
+            {
+                self.publish_reloaded_auth(generation, Some(stored))
+                    .is_some()
+            }
+            _ => false,
+        }
+    }
+
     async fn reload_if_account_id_matches(
         &self,
         expected_account_id: Option<&str>,

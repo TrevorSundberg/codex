@@ -102,7 +102,9 @@ async fn cyber_policy_response_emits_typed_error_notification_v2() -> Result<()>
             "code": "cyber_policy"
         }
     }));
-    let _response_mock = responses::mount_response_once(&server, response).await;
+    // The refusal is retried once before it is reported.
+    let _response_mock =
+        responses::mount_response_sequence(&server, vec![response.clone(), response]).await;
 
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;

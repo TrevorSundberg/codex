@@ -178,6 +178,29 @@ impl AccountRequestProcessor {
                 .read_account_for_background_workspace_routing()
                 .await;
         });
+        let watcher = Arc::downgrade(&processor);
+        tokio::spawn(async move {
+            let mut signed_in = false;
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                let Some(processor) = watcher.upgrade() else {
+                    return;
+                };
+                signed_in |= processor.auth_manager.auth_cached().is_some();
+                if signed_in && processor.auth_manager.adopt_stored_account().await {
+                    processor
+                        .send_chatgpt_login_completion_notifications(
+                            AccountLoginCompletedNotification {
+                                login_id: None,
+                                success: true,
+                                error: None,
+                                onboarding_entrypoint: None,
+                            },
+                        )
+                        .await;
+                }
+            }
+        });
         processor
     }
 

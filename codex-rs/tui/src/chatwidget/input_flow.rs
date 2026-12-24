@@ -116,7 +116,7 @@ impl ChatWidget {
         let follow_transcript = match &input_result {
             // Opening settings is not a request to leave the current reading anchor.
             // Inline commands still follow so their output (including usage errors) is visible.
-            InputResult::Command(SlashCommand::Goal) if self.persistent_mode_available() => false,
+            InputResult::Command(SlashCommand::Goal) if self.goal_uses_persistent_mode() => false,
             InputResult::Command(
                 SlashCommand::Model
                 | SlashCommand::Persistent

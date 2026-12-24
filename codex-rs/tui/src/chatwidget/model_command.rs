@@ -6,6 +6,7 @@ use super::slash_command_args;
 use crate::app_event::AppEvent;
 use crate::history_cell;
 use crate::slash_command::SlashCommand;
+use codex_features::Feature;
 use codex_protocol::config_types::SERVICE_TIER_DEFAULT_REQUEST_VALUE;
 use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::openai_models::ReasoningEffort;
@@ -148,6 +149,11 @@ impl ChatWidget {
             && !self.restrict_model_picker_to_luna_reserve()
             && (self.persistent_models().next().is_some()
                 || self.selected_model_and_effort().1 == Some(ReasoningEffort::Persistent))
+    }
+
+    /// Upstream turns /goal into persistent mode. This fork does so only when goals are disabled.
+    pub(crate) fn goal_uses_persistent_mode(&self) -> bool {
+        !self.config.features.enabled(Feature::Goals) && self.persistent_mode_available()
     }
 
     pub(super) fn persistent_models(&self) -> impl Iterator<Item = &ModelPreset> {
