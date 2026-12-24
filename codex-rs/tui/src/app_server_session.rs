@@ -1427,7 +1427,7 @@ impl AppServerSession {
             ),
             None => LaunchOverrides::for_session(config, self.thread_params_mode()),
         };
-        if disable_goals {
+        if disable_goals && !config.features.enabled(codex_features::Feature::Goals) {
             launch.disable_goals();
         }
         let defaults_unavailable =
@@ -2935,7 +2935,9 @@ pub(crate) async fn start_thread_with_request_handle(
         config.bypass_hook_trust,
         &launch_choices,
     );
-    if launch_choices.persistent_available {
+    if launch_choices.persistent_available
+        && !config.features.enabled(codex_features::Feature::Goals)
+    {
         launch.disable_goals();
     }
     launch.service_tier = service_tier_resolution::launch_service_tier(

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::bottom_pane::footer::status_line_right_indicator_line;
+use crate::bottom_pane::status_line::FORK_LABEL;
 use ratatui::layout::Size;
 
 impl ChatComposer {
@@ -39,6 +40,7 @@ impl ChatComposer {
     }
 
     pub(crate) fn set_status_line(&mut self, status_line: Option<StatusLine>) -> bool {
+        let status_line = status_line.or_else(|| (!FORK_LABEL.is_empty()).then(|| "".into()));
         if self.footer.status_line_value == status_line {
             return false;
         }
@@ -54,6 +56,7 @@ impl ChatComposer {
     }
 
     pub(crate) fn set_status_line_enabled(&mut self, enabled: bool) -> bool {
+        let enabled = enabled || !FORK_LABEL.is_empty();
         if self.footer.status_line_enabled == enabled {
             return false;
         }

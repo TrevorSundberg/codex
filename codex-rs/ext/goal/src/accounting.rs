@@ -37,6 +37,7 @@ struct GoalAccountingInner {
     consecutive_execution_failure_turns: u8,
     automatic_goal_turn_id: Option<String>,
     consecutive_empty_turns: u8,
+    consecutive_policy_refusals: u64,
     last_accounted_descendant_token_usage: i64,
 }
 
@@ -50,6 +51,7 @@ struct GoalTurnAccounting {
     successful_tool: bool,
     empty_final: bool,
     has_activity: bool,
+    policy_refused: bool,
 }
 
 #[derive(Debug)]
@@ -170,6 +172,20 @@ impl GoalAccountingState {
         inner.consecutive_execution_failure_turns =
             inner.consecutive_execution_failure_turns.saturating_add(1);
         (inner.consecutive_execution_failure_turns >= 3).then_some(goal_id)
+    }
+
+    /// Returns whether a goal may continue after a refused turn. `limit` in a row stop it.
+    pub(crate) fn may_continue_after_policy_refusal(&self, turn_id: &str, limit: u64) -> bool {
+        let mut inner = self.inner();
+        if let Some(turn) = inner.turns.get_mut(turn_id) {
+            turn.policy_refused = true;
+        }
+        inner.consecutive_policy_refusals += 1;
+        if inner.consecutive_policy_refusals < limit {
+            return true;
+        }
+        inner.consecutive_policy_refusals = 0;
+        false
     }
 
     pub(crate) fn record_item(&self, turn_id: &str, item: &TurnItem) {
@@ -489,7 +505,13 @@ impl GoalAccountingState {
 
     pub(crate) fn finish_turn(&self, turn_id: &str) {
         let mut inner = self.inner();
-        inner.turns.remove(turn_id);
+        if inner
+            .turns
+            .remove(turn_id)
+            .is_some_and(|turn| !turn.policy_refused)
+        {
+            inner.consecutive_policy_refusals = 0;
+        }
         if inner.current_turn_id.as_deref() == Some(turn_id) {
             inner.current_turn_id = None;
         }
@@ -586,6 +608,7 @@ impl Default for GoalAccountingInner {
             consecutive_execution_failure_turns: 0,
             automatic_goal_turn_id: None,
             consecutive_empty_turns: 0,
+            consecutive_policy_refusals: 0,
             last_accounted_descendant_token_usage: 0,
         }
     }
@@ -613,6 +636,7 @@ impl GoalTurnAccounting {
             successful_tool: false,
             empty_final: false,
             has_activity: false,
+            policy_refused: false,
         }
     }
 

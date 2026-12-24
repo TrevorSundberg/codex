@@ -48,7 +48,7 @@ impl App {
         if self.current_displayed_thread_id() == Some(thread_id) {
             let message = if features.is_none() {
                 "Could not check whether goals are enabled. Try again."
-            } else if self.chat_widget.persistent_mode_available() {
+            } else if self.chat_widget.goal_uses_persistent_mode() {
                 PERSISTENT_GOAL_USAGE
             } else {
                 "Goal tools are disabled in this chat. Use /new to start a chat with goals."
@@ -81,7 +81,7 @@ impl App {
             if self.goal_tools_disabled(app_server, thread_id).await {
                 return;
             }
-            let usage = if self.chat_widget.persistent_mode_available() {
+            let usage = if self.chat_widget.goal_uses_persistent_mode() {
                 PERSISTENT_GOAL_USAGE
             } else {
                 GOAL_USAGE
@@ -312,7 +312,7 @@ impl App {
                 format!("Goal {}", goal_status_label(response.goal.status)),
                 Some(goal_usage_summary(&response.goal)),
             ),
-            Err(_) if confirmed_missing && self.chat_widget.persistent_mode_available() => {
+            Err(_) if confirmed_missing && self.chat_widget.goal_uses_persistent_mode() => {
                 self.show_missing_thread_goal();
             }
             Err(_) if confirmed_missing => self.chat_widget.add_error_message(
@@ -396,7 +396,7 @@ impl App {
     fn show_missing_thread_goal(&mut self) {
         self.chat_widget
             .add_error_message("No goal is currently set.".to_string());
-        if self.chat_widget.persistent_mode_available() {
+        if self.chat_widget.goal_uses_persistent_mode() {
             self.chat_widget
                 .add_info_message(PERSISTENT_GOAL_USAGE.into(), /*hint*/ None);
         } else {

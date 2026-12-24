@@ -305,6 +305,7 @@ mod pets;
 pub(crate) use self::pets::ConfiguredPetLoadGeneration;
 mod session_flow;
 mod session_header;
+mod sign_in_resume;
 use self::session_header::SessionHeader;
 mod clipboard;
 pub(crate) use clipboard::ClipboardPasteContext;
@@ -884,6 +885,7 @@ pub(crate) struct ChatWidget {
     // Current thread-goal status shown in the status line when plan mode is inactive.
     current_goal_status_indicator: Option<GoalStatusIndicator>,
     current_goal_status: Option<GoalStatusState>,
+    sign_in_resume: sign_in_resume::SignInResume,
     external_editor_state: ExternalEditorState,
     last_rendered_user_message_display: Option<UserMessageDisplay>,
     last_rendered_user_message_client_id: Option<String>,

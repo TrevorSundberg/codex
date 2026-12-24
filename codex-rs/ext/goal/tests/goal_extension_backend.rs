@@ -872,6 +872,57 @@ async fn turn_error_blocks_goal() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn policy_refusals_keep_an_active_goal_until_the_configured_limit() -> anyhow::Result<()> {
+    use codex_state::ThreadGoalStatus::Active;
+    use codex_state::ThreadGoalStatus::Blocked;
+    let runtime = test_runtime().await?;
+    let thread_id = test_thread_id()?;
+    seed_thread_metadata(runtime.as_ref(), thread_id).await?;
+    let harness = GoalExtensionHarness::new(runtime.clone(), thread_id).await?;
+    harness.start_turn("setup", &TokenUsage::default()).await;
+    tool_by_name(&harness.tools(), "create_goal")
+        .handle(tool_call(
+            "create_goal",
+            "call-create-goal",
+            json!({ "objective": "ship goal extension backend" }),
+        ))
+        .await?;
+    harness.stop_turn("setup").await;
+
+    // An accepted turn between refusals starts the count again.
+    for (turn, (refused, expected)) in [
+        (true, Active),
+        (true, Active),
+        (false, Active),
+        (true, Active),
+        (true, Active),
+        (true, Active),
+        (true, Active),
+        (true, Blocked),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let turn_id = format!("turn-{turn}");
+        harness.start_turn(&turn_id, &TokenUsage::default()).await;
+        if refused {
+            let error = CodexErr::new(codex_protocol::error::CodexErrorDetails::CyberPolicy {
+                message: "flagged".to_string(),
+            });
+            harness.notify_turn_error(&turn_id, error).await;
+        }
+        harness.stop_turn(&turn_id).await;
+        let goal = runtime
+            .thread_goals()
+            .get_thread_goal(thread_id)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("goal should exist"))?;
+        assert_eq!(goal.status, expected, "after turn {turn}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn failed_execution_turns_block_goal_unless_a_tool_succeeds() -> anyhow::Result<()> {
     for (recovery_turn, status_only_turn, blocking_turn) in
         [(None, None, 3), (Some(2), None, 5), (None, Some(2), 4)]

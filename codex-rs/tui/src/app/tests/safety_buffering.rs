@@ -205,9 +205,11 @@ async fn safety_recourse_handles_a_policy_block() -> Result<()> {
                 "type": "safety_buffering", "use_cases": [domain], "reasons": ["policy-check"]
             }})
         };
-        let _model_requests = responses::mount_sse_once(
+        // A cyber refusal is retried once before it is shown, since this turn has no earlier step.
+        let attempts = 1 + usize::from(error_domain == "cyber");
+        let _model_requests = responses::mount_sse_sequence(
             &model,
-            responses::sse(vec![
+            vec![responses::sse(vec![
                 ev_response_created("blocked"),
                 before_block,
                 serde_json::json!({"type": "response.metadata", "metadata": {
@@ -231,7 +233,7 @@ async fn safety_recourse_handles_a_policy_block() -> Result<()> {
                     "id": "blocked", "status": "failed",
                     "error": {"code": format!("{error_domain}_policy"), "message": (error_domain == "bio").then_some(bio_message)}
                 }}),
-            ]),
+            ]); attempts],
         )
         .await;
         let started = server.start_thread(&app.config).await?;
@@ -347,7 +349,8 @@ async fn safety_recourse_handles_a_policy_block() -> Result<()> {
             draft
         );
         wait_for_turn_completed(&mut app, &mut server, fork_id).await;
-        let requests = responses::received_responses_requests(&model).await;
+        let mut requests = responses::received_responses_requests(&model).await;
+        requests.remove(1); // The retry.
         assert_eq!(requests[1].body_json()["model"], selected_model);
         insta::assert_snapshot!(
             "safety_recourse_request_history",

@@ -257,11 +257,6 @@ impl CommandPopup {
                         .model_command_description
                         .as_deref()
                         .unwrap_or(item.description()),
-                    CommandItem::Builtin(SlashCommand::Goal)
-                        if self.persistent_command_description.is_some() =>
-                    {
-                        "use persistent mode for long-running tasks"
-                    }
                     CommandItem::Builtin(SlashCommand::Persistent) => self
                         .persistent_command_description
                         .unwrap_or(item.description()),

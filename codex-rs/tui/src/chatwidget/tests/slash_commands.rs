@@ -321,6 +321,13 @@ async fn queued_persistent_command_keeps_draft_images() {
         queue_composer_text_with_tab(&mut chat, command);
         assert_eq!(chat.input_queue.queued_user_messages.len(), 1);
         complete_turn_with_message(&mut chat, "turn-1", Some("done"));
+        if command == "/gooal" {
+            assert!(
+                std::iter::from_fn(|| rx.try_recv().ok())
+                    .any(|event| matches!(event, AppEvent::OpenThreadGoalMenu { .. }))
+            );
+            continue;
+        }
         assert_eq!(chat.remote_image_urls(), vec![image]);
         assert!(
             std::iter::from_fn(|| rx.try_recv().ok()).any(|event| matches!(
@@ -979,6 +986,7 @@ async fn persistent_commands_use_the_current_model_or_offer_only_eligible_models
         for current_supports_persistent in [false, true] {
             let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
             chat.thread_id = Some(ThreadId::new());
+            chat.set_feature_enabled(Feature::Goals, /*enabled*/ true);
             let current = get_available_model(&chat, "gpt-5.5");
             let mut eligible = persistent_model(&chat);
             let mut hidden = eligible.clone();
@@ -1007,13 +1015,19 @@ async fn persistent_commands_use_the_current_model_or_offer_only_eligible_models
                 }
             }
             chat.handle_key_event(KeyCode::Enter.into());
+            if command == "/goal" {
+                assert!(
+                    std::iter::from_fn(|| rx.try_recv().ok())
+                        .any(|event| { matches!(event, AppEvent::OpenThreadGoalMenu { .. }) })
+                );
+                assert_no_submit_op(&mut op_rx);
+                continue;
+            }
             if !current_supports_persistent {
-                if command == "/persistent" {
-                    assert_chatwidget_snapshot!(
-                        "persistent_model_picker",
-                        render_bottom_popup(&chat, /*width*/ 80)
-                    );
-                }
+                assert_chatwidget_snapshot!(
+                    "persistent_model_picker",
+                    render_bottom_popup(&chat, /*width*/ 80)
+                );
                 chat.handle_key_event(KeyCode::Enter.into());
             }
             assert!(chat.no_modal_or_popup_active());
@@ -1128,11 +1142,12 @@ async fn blocked_model_selection_keeps_goal_creation() {
 }
 
 #[tokio::test]
-async fn persistent_catalog_rejects_saved_goal_objectives() {
+async fn persistent_catalog_sends_saved_goal_objectives() {
     let (mut chat, mut rx, mut ops) = make_chatwidget_manual(Some("gpt-5.5")).await;
     chat.thread_id = Some(ThreadId::new());
     let model = persistent_model(&chat);
     set_test_model_catalog(&mut chat, vec![model]);
+    chat.set_feature_enabled(Feature::Goals, /*enabled*/ true);
     chat.local_settings.tui.quick_dials.insert(
         "1".into(),
         codex_config::types::QuickDial {
@@ -1141,54 +1156,47 @@ async fn persistent_catalog_rejects_saved_goal_objectives() {
         },
     );
     chat.recall_quick_dial(/*slot*/ 1);
-    assert_matches!(ops.try_recv(), Err(TryRecvError::Empty));
-    insta::assert_snapshot!(lines_to_single_string(&drain_insert_history(&mut rx)[0]),
-        @"■ Preset 1 was not sent. Use /goal to enable persistent mode, then send the task.");
+    let draft = next_goal_draft(&mut rx, chat.thread_id.unwrap());
+    assert_eq!(draft.objective, "improve benchmark coverage");
+    assert_no_submit_op(&mut ops);
 }
 
 #[tokio::test]
-async fn persistent_catalog_preserves_typed_goal_text() {
+async fn persistent_catalog_dispatches_live_and_queued_goals_without_sending_a_prompt() {
     for queued in [false, true] {
-        let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
-        chat.thread_id = Some(ThreadId::new());
+        let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
+        let thread_id = ThreadId::new();
+        chat.thread_id = Some(thread_id);
         chat.set_feature_enabled(Feature::Goals, /*enabled*/ true);
         let model = persistent_model(&chat);
         set_test_model_catalog(&mut chat, vec![model]);
         chat.sync_model_commands();
-        let text = "/goal improve benchmark coverage";
         if queued {
             handle_turn_started(&mut chat, "turn-1");
-            queue_composer_text_with_tab(&mut chat, text);
+            queue_composer_text_with_tab(&mut chat, "/goal improve benchmark coverage");
             chat.set_model(crate::model_catalog::LUNA_RESERVE_MODEL);
             complete_turn_with_message(&mut chat, "turn-1", Some("done"));
         } else {
-            submit_composer_text(&mut chat, text);
+            chat.bottom_pane
+                .set_composer_text("/goal ".into(), Vec::new(), Vec::new());
+            chat.handle_paste("improve benchmark coverage".into());
+            chat.handle_key_event(KeyCode::Enter.into());
         }
-        let Op::UserTurn { items, .. } = next_submit_op(&mut op_rx) else {
-            unreachable!()
-        };
-        assert_matches!(items.as_slice(), [UserInput::Text { text: sent, .. }] if sent == text);
-        if queued {
-            chat.restore_user_message_to_composer("/goal clear".into());
-            assert_matches!(
-                chat.bottom_pane.handle_key_event(KeyCode::Enter.into()),
-                InputResult::Submitted { text, .. } if text == "/goal clear"
-            );
-        } else {
-            chat.set_model(crate::model_catalog::LUNA_RESERVE_MODEL);
-            chat.handle_key_event(KeyCode::Up.into());
-            assert_eq!(chat.bottom_pane.composer_text(), format!(" {text}"));
-            chat.on_committed_user_message(
-                &[UserInput::Text {
-                    text: "/GOAL clear".into(),
-                    text_elements: Vec::new(),
-                }],
-                /*client_id*/ None,
-                /*from_replay*/ true,
-                "replayed",
-            );
-            assert_eq!(recall_latest_after_clearing(&mut chat), " /GOAL clear");
-        }
+        let draft = next_goal_draft(&mut rx, thread_id);
+        assert_eq!(draft.objective, "improve benchmark coverage");
+        assert_no_submit_op(&mut op_rx);
+
+        // A replayed literal prompt still needs its escape on recall.
+        chat.on_committed_user_message(
+            &[UserInput::Text {
+                text: "/GOAL clear".into(),
+                text_elements: Vec::new(),
+            }],
+            /*client_id*/ None,
+            /*from_replay*/ true,
+            "replayed",
+        );
+        assert_eq!(recall_latest_after_clearing(&mut chat), " /GOAL clear");
     }
 }
 
@@ -1340,37 +1348,22 @@ async fn queued_goal_slash_command_emits_set_goal_event_after_thread_starts() {
 }
 
 #[tokio::test]
-async fn persistent_goal_prompt_validates_paste_before_queueing() {
+async fn persistent_catalog_preserves_large_goal_paste_before_queueing() {
     let (mut chat, mut rx, mut ops) = make_chatwidget_manual(Some("gpt-5.5")).await;
     chat.set_feature_enabled(Feature::Goals, /*enabled*/ true);
-    chat.thread_id = Some(ThreadId::new());
+    let thread_id = ThreadId::new();
+    chat.thread_id = Some(thread_id);
     let model = persistent_model(&chat);
     set_test_model_catalog(&mut chat, vec![model]);
     chat.sync_model_commands();
     handle_turn_started(&mut chat, "turn-1");
     let paste = "x".repeat(codex_protocol::user_input::MAX_USER_INPUT_TEXT_CHARS + 1);
     queue_goal_with_large_paste(&mut chat, paste.clone());
-    assert!(chat.input_queue.queued_user_messages.is_empty());
-    assert_eq!(chat.bottom_pane.composer_pending_pastes()[0].1, paste);
-
-    let padding = " ".repeat(codex_protocol::user_input::MAX_USER_INPUT_TEXT_CHARS);
-    chat.bottom_pane
-        .set_composer_text("/goal".into(), Vec::new(), Vec::new());
-    chat.handle_paste(format!(" clear{padding}"));
-    chat.handle_key_event(KeyCode::Tab.into());
-    assert_eq!(
-        chat.input_queue.queued_user_messages[0].action,
-        QueuedInputAction::Literal
-    );
-    chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
-    queue_goal_with_large_paste(&mut chat, format!("clear{padding}"));
-    assert!(recall_latest_after_clearing(&mut chat).starts_with(" /goal [Pasted Content "));
+    assert_eq!(chat.input_queue.queued_user_messages.len(), 1);
     complete_turn_with_message(&mut chat, "turn-1", Some("done"));
-    let Op::UserTurn { items, .. } = next_submit_op(&mut ops) else {
-        unreachable!()
-    };
-    assert_matches!(items.as_slice(), [UserInput::Text { text, .. }] if text == "/goal clear");
-    assert_eq!(next_add_to_history_event(&mut rx), " /goal clear");
+    let draft = next_goal_draft(&mut rx, thread_id);
+    assert_eq!(draft.pending_pastes[0].1, paste);
+    assert_no_submit_op(&mut ops);
 }
 
 #[tokio::test]

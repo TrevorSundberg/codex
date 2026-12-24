@@ -2253,6 +2253,7 @@ async fn run_sampling_request(
             );
             (submitted, pending)
         };
+        let request_sequence = history.input_sequence();
         drop(history);
         let mut draining_for_mailbox = false;
         let mut saw_output = false;
@@ -2332,6 +2333,19 @@ async fn run_sampling_request(
             if run_pending_session_start_hooks(&sess, &turn_context, &cancellation_token).await {
                 return Ok(None);
             }
+            turn_context.turn_timing_state.record_sampling_retry();
+            continue;
+        }
+        if can_retry
+            && crate::policy_stepback::recover(&err, &sess, &step_context, request_sequence).await
+        {
+            if cancellation_token.is_cancelled() {
+                return Err(CodexErr::TurnAborted);
+            }
+            // The server's continuation still contains the removed step.
+            client_session.discard_websocket_continuation("policy_stepback");
+            lineage.mark_unknown();
+            previous = None;
             turn_context.turn_timing_state.record_sampling_retry();
             continue;
         }

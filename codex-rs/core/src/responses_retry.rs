@@ -82,6 +82,7 @@ pub(crate) fn is_terminal_sampling_outcome(error: &CodexErr) -> bool {
 
 pub(crate) struct ResponsesStreamRetryState {
     retries: u64,
+    overload_retries: u64,
     connection_retries: u64,
     connection_retry_delay: Duration,
 }
@@ -90,6 +91,7 @@ impl Default for ResponsesStreamRetryState {
     fn default() -> Self {
         Self {
             retries: 0,
+            overload_retries: 0,
             connection_retries: 0,
             connection_retry_delay: INITIAL_CONNECTION_RETRY_DELAY,
         }
@@ -140,6 +142,33 @@ pub(crate) async fn handle_response_stream_error(
             (RetryOperation::RemoteCompactionV2, Some(phase))
         }
     };
+    if matches!(err.details(), CodexErrorDetails::ServerOverloaded)
+        && let Some((max_overload_retries, delay)) =
+            crate::overload_hedge::next_retry(&mut retry_state.overload_retries)
+    {
+        let attempt = retry_state.overload_retries;
+        let progress = if max_overload_retries == u64::MAX {
+            attempt.to_string()
+        } else {
+            format!("{attempt}/{max_overload_retries}")
+        };
+        warn!(
+            turn_id = %turn_context.sub_id,
+            attempt,
+            max_overload_retries,
+            "model at capacity; retrying immediately"
+        );
+        sess.notify_stream_error(
+            turn_context,
+            format!("Model at capacity; retrying... {progress}"),
+            err,
+        )
+        .await;
+        crate::overload_hedge::on_rejected();
+        codex_client::record_retry!(attempt, delay, operation);
+        tokio::time::sleep(delay).await;
+        return Ok(());
+    }
     let retry_count = retry_state.retries.saturating_add(1);
     let Some(delay) = err.retry_delay(retry_count) else {
         return Err(err);

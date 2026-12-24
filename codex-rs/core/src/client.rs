@@ -3082,6 +3082,50 @@ impl ModelClientSession {
         let wire_api = self.client.state.provider.info().wire_api;
         match wire_api {
             WireApi::Responses => {
+                let copies = crate::overload_hedge::copies();
+                if copies > 1 {
+                    // Parallel copies go over HTTP; the socket then starts a fresh continuation.
+                    self.websocket_session.last_response_rx = None;
+                    self.websocket_session.continuation_reset_reason = Some("overload_hedge");
+                    let http = &ResponsesHttpExecutor::new(&self.client);
+                    let sender = self.client.event_sender.as_ref();
+                    let open = || {
+                        // A losing request must not set the winner's sticky routing token
+                        // or mark its transport reusable.
+                        let mut state = ResponsesTurnState::new(
+                            self.turn_state.owner.clone(),
+                            self.turn_state.token.get().cloned(),
+                        );
+                        let sampling = sampling.clone();
+                        async move {
+                            let response = http
+                                .stream_responses_http(
+                                    &mut state,
+                                    /*expected_auth_owner*/ None,
+                                    sender,
+                                    prompt,
+                                    model_info,
+                                    session_telemetry,
+                                    sampling,
+                                    responses_metadata,
+                                    inference_trace,
+                                )
+                                .await;
+                            match response {
+                                Ok(response) => {
+                                    let (response, admitted) = response.settle().await;
+                                    ((Ok(response), state), admitted)
+                                }
+                                Err(error) => ((Err(error), state), false),
+                            }
+                        }
+                    };
+                    let (response, state) = crate::overload_hedge::race(copies, open)
+                        .await
+                        .ok_or(CodexErr::TurnAborted)?;
+                    self.turn_state = state;
+                    return response;
+                }
                 if let Some(generation) = self.client.active_websocket_generation() {
                     if self.websocket_generation != generation {
                         self.websocket_session.reset(Some("other"));
@@ -3315,6 +3359,43 @@ pub(crate) struct OpenedModelResponse {
 }
 
 impl OpenedModelResponse {
+    /// Reads ahead until the provider starts producing output (`true`) or fails (`false`).
+    /// Every event read is kept for the eventual consumer.
+    pub(crate) async fn settle(mut self) -> (Self, bool) {
+        let mut seen = Vec::new();
+        let admitted = loop {
+            let Some(event) = self.stream.rx_event.recv().await else {
+                break false;
+            };
+            let verdict = match &event {
+                Err(_) => Some(false),
+                Ok(
+                    ResponseEvent::OutputItemAdded(_)
+                    | ResponseEvent::OutputItemDone(_)
+                    | ResponseEvent::Completed { .. },
+                ) => Some(true),
+                Ok(_) => None,
+            };
+            seen.push(event);
+            if let Some(verdict) = verdict {
+                break verdict;
+            }
+        };
+        let (tx, rx) = mpsc::channel(seen.len() + RESPONSE_STREAM_CHANNEL_CAPACITY);
+        for event in seen {
+            let _ = tx.try_send(event);
+        }
+        let mut rest = std::mem::replace(&mut self.stream.rx_event, rx);
+        tokio::spawn(async move {
+            while let Some(event) = rest.recv().await {
+                if tx.send(event).await.is_err() {
+                    break;
+                }
+            }
+        });
+        (self, admitted)
+    }
+
     fn into_raw_stream(self) -> Result<ResponseStream> {
         self.deliver(
             &mut None, /*sampling_turn*/ None, /*settlement*/ None,

@@ -293,6 +293,8 @@ mod review_picker_tests;
 #[path = "tests/session_model_selection_tests.rs"]
 mod session_model_selection_tests;
 mod side;
+#[path = "tests/sign_in_resume_tests.rs"]
+mod sign_in_resume_tests;
 #[path = "tests/skills_summary_tests.rs"]
 mod skills_summary_tests;
 mod slash_commands;

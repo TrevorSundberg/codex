@@ -36,8 +36,6 @@ const SERVER_MODEL: &str = "gpt-5.2";
 const REQUESTED_MODEL: &str = "gpt-5.3-codex";
 const TRUSTED_ACCESS_FOR_CYBER_VERIFICATION: &str = "trusted_access_for_cyber";
 
-const CYBER_POLICY_MESSAGE: &str =
-    "This request has been flagged for potentially high-risk cyber activity.";
 const BIO_POLICY_MESSAGE: &str = "This request has been flagged for possible biological risk.";
 const INVALID_PROMPT_MESSAGE: &str = "This prompt was rejected.";
 
@@ -107,7 +105,6 @@ async fn openai_model_header_mismatch_emits_warning_event() -> Result<()> {
     Ok(())
 }
 
-#[test_case::test_case("cyber_policy", CYBER_POLICY_MESSAGE, CodexErrorInfo::CyberPolicy; "cyber")]
 #[test_case::test_case("bio_policy", BIO_POLICY_MESSAGE, CodexErrorInfo::BioPolicy; "bio")]
 #[test_case::test_case("invalid_prompt", INVALID_PROMPT_MESSAGE, CodexErrorInfo::InvalidPrompt; "invalid_prompt")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

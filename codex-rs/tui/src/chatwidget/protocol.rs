@@ -338,6 +338,11 @@ impl ChatWidget {
                             notification.error.misalignment,
                         );
                     } else {
+                        if !from_replay {
+                            self.wait_for_sign_in_after(
+                                notification.error.codex_error_info.as_ref(),
+                            );
+                        }
                         self.handle_non_retry_error(
                             notification.error.message,
                             notification.error.codex_error_info,
